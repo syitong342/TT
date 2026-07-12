@@ -1,0 +1,7 @@
+# Dependencies
+node_modules/
+.DS_Store
+
+# IDE
+.idea/
+.vscode/

@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《驱动力》知识图谱</title>
+<style>
+  :root {
+    --bg: #0a0c14;
+    --card: #13151f;
+    --text: #e0e2ec;
+    --text-dim: #6b7089;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    height: 100vh;
+  }
+
+  /* Header */
+  .header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+    background: rgba(10,12,20,0.85);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .header h1 {
+    font-size: 1.15em;
+    font-weight: 700;
+    background: linear-gradient(135deg, #4a9eff, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .header .subtitle {
+    font-size: 0.78em;
+    color: var(--text-dim);
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75em;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    transition: all 0.2s;
+  }
+  .legend-item:hover { background: rgba(255,255,255,0.04); }
+  .legend-item.active { border-color: rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); }
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* SVG */
+  #graph-container {
+    width: 100%;
+    height: 100vh;
+    cursor: grab;
+  }
+  #graph-container:active { cursor: grabbing; }
+
+  svg { width: 100%; height: 100%; }
+
+  /* Links */
+  .link {
+    stroke: rgba(255,255,255,0.08);
+    stroke-width: 1.5;
+    transition: all 0.3s;
+  }
+  .link.highlighted {
+    stroke-opacity: 1;
+    stroke-width: 2.5;
+  }
+  .link.dimmed { stroke-opacity: 0.02; }
+
+  /* Link labels */
+  .link-label {
+    font-size: 10px;
+    fill: rgba(255,255,255,0.25);
+    pointer-events: none;
+    text-anchor: middle;
+    transition: all 0.3s;
+  }
+  .link-label.highlighted {
+    fill: rgba(255,255,255,0.7);
+    font-size: 11px;
+  }
+  .link-label.dimmed { opacity: 0; }
+
+  /* Nodes */
+  .node {
+    cursor: pointer;
+    transition: opacity 0.3s;
+  }
+  .node.dimmed { opacity: 0.12; }
+  .node circle {
+    stroke-width: 2px;
+    transition: all 0.3s;
+    filter: drop-shadow(0 0 6px rgba(0,0,0,0.4));
+  }
+  .node:hover circle {
+    stroke-width: 3px;
+    filter: drop-shadow(0 0 12px currentColor);
+  }
+  .node text {
+    font-size: 12px;
+    fill: var(--text);
+    font-weight: 600;
+    text-anchor: middle;
+    pointer-events: none;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+    transition: all 0.3s;
+  }
+  .node.selected circle {
+    stroke-width: 4px;
+    filter: drop-shadow(0 0 20px currentColor);
+  }
+
+  /* Tooltip */
+  .tooltip {
+    position: fixed;
+    z-index: 200;
+    background: rgba(19,21,31,0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 16px 20px;
+    max-width: 340px;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: all 0.2s;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+  }
+  .tooltip.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .tooltip .tt-type {
+    font-size: 0.7em;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+  }
+  .tooltip .tt-name {
+    font-size: 1.1em;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .tooltip .tt-desc {
+    font-size: 0.85em;
+    color: var(--text-dim);
+    line-height: 1.5;
+    margin-bottom: 10px;
+  }
+  .tooltip .tt-connections {
+    font-size: 0.78em;
+    color: var(--text-dim);
+    border-top: 1px solid rgba(255,255,255,0.06);
+    padding-top: 10px;
+  }
+  .tooltip .tt-connections span {
+    display: inline-block;
+    background: rgba(255,255,255,0.06);
+    padding: 2px 8px;
+    border-radius: 6px;
+    margin: 2px 4px 2px 0;
+    font-size: 0.9em;
+  }
+
+  /* Controls */
+  .controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: flex;
+    gap: 8px;
+    background: rgba(19,21,31,0.85);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 8px 12px;
+  }
+  .ctrl-btn {
+    width: 36px;
+    height: 36px;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: 1.1em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+  .ctrl-btn:hover {
+    background: rgba(255,255,255,0.06);
+    border-color: rgba(255,255,255,0.2);
+  }
+
+  /* Stats */
+  .stats {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 100;
+    font-size: 0.72em;
+    color: var(--text-dim);
+    text-align: right;
+    background: rgba(19,21,31,0.7);
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <div>
+      <h1>🕸️ 《驱动力》知识图谱</h1>
+      <div class="subtitle">点击节点查看详情 · 拖拽移动 · 滚轮缩放</div>
+    </div>
+  </div>
+  <div class="legend" id="legend"></div>
+</div>
+
+<div id="graph-container"></div>
+
+<div class="tooltip" id="tooltip">
+  <div class="tt-type" id="tt-type"></div>
+  <div class="tt-name" id="tt-name"></div>
+  <div class="tt-desc" id="tt-desc"></div>
+  <div class="tt-connections" id="tt-conn"></div>
+</div>
+
+<div class="controls">
+  <button class="ctrl-btn" onclick="zoomIn()" title="放大">+</button>
+  <button class="ctrl-btn" onclick="zoomOut()" title="缩小">−</button>
+  <button class="ctrl-btn" onclick="resetView()" title="重置视图">⌂</button>
+  <button class="ctrl-btn" onclick="togglePhysics()" id="physics-btn" title="切换物理模拟">⏸</button>
+</div>
+
+<div class="stats" id="stats"></div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+// ========== 数据定义 ==========
+
+const nodeTypes = {
+  core:      { label: '核心论点', color: '#fbbf24', size: 38 },
+  pillar:    { label: '三大支柱', color: '#4a9eff', size: 32 },
+  concept:   { label: '核心概念', color: '#a78bfa', size: 24 },
+  theory:    { label: '理论基础', color: '#22d3ee', size: 26 },
+  experiment:{ label: '实验证据', color: '#34d399', size: 22 },
+  case:      { label: '实践案例', color: '#fb923c', size: 20 },
+  tool:      { label: '实用工具', color: '#f472b6', size: 22 },
+  warning:   { label: '误区/悖论', color: '#f87171', size: 22 },
+  persona:   { label: '人格类型', color: '#818cf8', size: 20 },
+};
+
+const nodes = [
+  // 核心
+  { id: 'drive30', name: '驱动力3.0', type: 'core', desc: '平克提出的第三层次动机理论——自主、专精、目的是人类持久的内在驱动力。' },
+
+  // 三大支柱
+  { id: 'autonomy', name: '自主', type: 'pillar', desc: '掌控自己工作内容、时间、方法和团队的权利。选择权本身就能提升动力。' },
+  { id: 'mastery', name: '专精', type: 'pillar', desc: '渴望在重要的事情上持续进步。本质是心流体验——挑战与能力的黄金匹配。' },
+  { id: 'purpose', name: '目的', type: 'pillar', desc: '超越自身、服务于更大目标。利润作为手段而非目的才能激活动机3.0。' },
+
+  // 核心概念
+  { id: 'motivation12', name: '动机1.0/2.0', type: 'concept', desc: '动机1.0=生存本能；动机2.0=胡萝卜加大棒（外在驱动）。对创意任务有害。' },
+  { id: 'paradox', name: '奖励的悖论', type: 'warning', desc: '用金钱奖励创意任务反而降低表现——外在奖励窄化思维。' },
+  { id: 'overjust', name: '过度辩护效应', type: 'warning', desc: '外在奖励消减内在动机——为钱做的事不再为乐趣做。' },
+  { id: 'flow', name: '心流', type: 'concept', desc: '挑战与能力黄金匹配时的最佳心理体验：清晰目标+即时反馈+忘我沉浸。' },
+  { id: 'deliberate', name: '刻意练习', type: 'tool', desc: '在能力边缘反复训练并获得即时反馈。前提是自愿参与。' },
+  { id: 'goldilocks', name: '金发姑娘原则', type: 'concept', desc: '不太简单（无聊）也不太难（焦虑），需要恰到好处的挑战水平。' },
+  { id: 'fourT', name: '四个T维度', type: 'tool', desc: 'Task(任务)、Time(时间)、Technique(方法)、Team(团队)——自主的四个维度。' },
+  { id: 'profit', name: '利润作为手段', type: 'concept', desc: '利润最大化只能激发"服从"，利润服务于更大目标才能激发"投入"。' },
+
+  // 理论
+  { id: 'sdt', name: '自我决定理论', type: 'theory', desc: 'Deci & Ryan：人类三大基本心理需要——自主、胜任、关联。全书理论根基。' },
+  { id: 'flow_theory', name: '心流理论', type: 'theory', desc: '契克森米哈赖：最佳体验的条件——清晰目标、即时反馈、挑战能力平衡。' },
+  { id: 'behaviorism', name: '行为主义', type: 'theory', desc: '动机2.0的底层理论：人通过奖励和惩罚被塑造成期望的行为。' },
+
+  // 实验
+  { id: 'candle', name: '蜡烛问题', type: 'experiment', desc: 'Duncker实验：有金钱奖励的组反而更慢找到创新解法。奖励激活"功能固着"。' },
+  { id: 'rowe', name: 'ROWE实验', type: 'experiment', desc: 'Best Buy试行只管结果工作环境后，生产力提升、离职率降35%、满意度上升。' },
+
+  // 案例
+  { id: 'google20', name: '谷歌20%时间', type: 'case', desc: '谷歌允许工程师用20%工作时间做自选项目，诞生了Gmail和AdSense。' },
+  { id: 'threeM', name: '3M 15%规则', type: 'case', desc: '3M允许员工用15%时间做自主项目，诞生了便利贴。' },
+  { id: 'apple', name: '苹果改变世界', type: 'case', desc: '"改变世界"的使命感激发投入，吸引顶尖人才并激发创造力。' },
+
+  // 人格
+  { id: 'typeI', name: 'Type I', type: 'persona', desc: '内在驱动型人格：由意义和进步驱动，更持久、更健康、更能创造价值。' },
+  { id: 'typeX', name: 'Type X', type: 'persona', desc: '外在驱动型人格：由金钱和地位驱动，短视且脆弱。' },
+
+  // 工具
+  { id: 'nine_strategies', name: '九大转型策略', type: 'tool', desc: '面向管理者的工具箱："既然-那么"奖励、CAR评估、灵活工时、探索时间等。' },
+  { id: 'three_layers', name: '目的感三层对齐', type: 'tool', desc: '宏大愿景→中期目标→日常意义，打通个人工作的目的感。' },
+  { id: 'if_then', name: '"既然-那么"奖励', type: 'tool', desc: '给惊喜而非预先承诺的奖励——避免"如果-那么"条件奖励对内在动机的消减。' },
+];
+
+const links = [
+  // 核心到支柱
+  { source: 'drive30', target: 'autonomy', label: '支柱一', color: '#4a9eff' },
+  { source: 'drive30', target: 'mastery', label: '支柱二', color: '#4a9eff' },
+  { source: 'drive30', target: 'purpose', label: '支柱三', color: '#4a9eff' },
+
+  // 前提
+  { source: 'motivation12', target: 'drive30', label: '要超越的旧模型', color: '#f87171' },
+  { source: 'paradox', target: 'drive30', label: '核心发现', color: '#fbbf24' },
+
+  // 支柱内部
+  { source: 'autonomy', target: 'fourT', label: '维度分解', color: '#a78bfa' },
+  { source: 'mastery', target: 'flow', label: '本质', color: '#a78bfa' },
+  { source: 'mastery', target: 'deliberate', label: '方法', color: '#a78bfa' },
+  { source: 'mastery', target: 'goldilocks', label: '原则', color: '#a78bfa' },
+  { source: 'purpose', target: 'profit', label: '核心理念', color: '#a78bfa' },
+  { source: 'purpose', target: 'three_layers', label: '工具化', color: '#a78bfa' },
+
+  // 支柱交叉
+  { source: 'autonomy', target: 'mastery', label: '自主→坚持', color: '#22d3ee' },
+  { source: 'autonomy', target: 'purpose', label: '自主→探索', color: '#22d3ee' },
+  { source: 'mastery', target: 'purpose', label: '进步→意义', color: '#22d3ee' },
+
+  // 理论支撑
+  { source: 'sdt', target: 'autonomy', label: '理论根基', color: '#22d3ee' },
+  { source: 'sdt', target: 'drive30', label: '奠基', color: '#22d3ee' },
+  { source: 'flow_theory', target: 'flow', label: '原出处', color: '#22d3ee' },
+  { source: 'behaviorism', target: 'motivation12', label: '底层理论', color: '#22d3ee' },
+
+  // 实验证据
+  { source: 'candle', target: 'paradox', label: '验证', color: '#34d399' },
+  { source: 'overjust', target: 'paradox', label: '解释', color: '#34d399' },
+  { source: 'rowe', target: 'autonomy', label: '案例验证', color: '#34d399' },
+
+  // 案例
+  { source: 'google20', target: 'autonomy', label: '例证', color: '#fb923c' },
+  { source: 'threeM', target: 'autonomy', label: '例证', color: '#fb923c' },
+  { source: 'apple', target: 'purpose', label: '例证', color: '#fb923c' },
+
+  // 工具
+  { source: 'typeI', target: 'drive30', label: '目标人格', color: '#818cf8' },
+  { source: 'typeX', target: 'motivation12', label: '典型人格', color: '#818cf8' },
+  { source: 'nine_strategies', target: 'typeI', label: '实现路径', color: '#f472b6' },
+  { source: 'if_then', target: 'nine_strategies', label: '包含', color: '#f472b6' },
+
+  // 刻意练习
+  { source: 'deliberate', target: 'autonomy', label: '需自愿', color: '#22d3ee' },
+];
+
+// ========== 渲染 ==========
+
+const container = document.getElementById('graph-container');
+const tooltip = document.getElementById('tooltip');
+const width = window.innerWidth;
+const height = window.innerHeight;
+
+const svg = d3.select('#graph-container')
+  .append('svg')
+  .attr('width', width)
+  .attr('height', height);
+
+// Defs for glow filters
+const defs = svg.append('defs');
+Object.entries(nodeTypes).forEach(([type, cfg]) => {
+  const filter = defs.append('filter').attr('id', `glow-${type}`).attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
+  filter.append('feGaussianBlur').attr('stdDeviation', '4').attr('result', 'blur');
+  filter.append('feFlood').attr('flood-color', cfg.color).attr('flood-opacity', '0.4').attr('result', 'color');
+  filter.append('feComposite').attr('in', 'color').attr('in2', 'blur').attr('operator', 'in').attr('result', 'shadow');
+  filter.append('feMerge').selectAll('feMergeNode').data(['shadow', 'SourceGraphic']).join('feMergeNode').attr('in', d => d);
+});
+
+// Container for zoom
+const g = svg.append('g');
+
+// Zoom
+const zoom = d3.zoom()
+  .scaleExtent([0.3, 3])
+  .on('zoom', (e) => g.attr('transform', e.transform));
+svg.call(zoom);
+
+// Link group (behind nodes)
+const linkGroup = g.append('g').attr('class', 'links');
+const linkLabelGroup = g.append('g').attr('class', 'link-labels');
+
+// Node group (in front)
+const nodeGroup = g.append('g').attr('class', 'nodes');
+
+// Create links
+const link = linkGroup.selectAll('line')
+  .data(links)
+  .join('line')
+  .attr('class', 'link')
+  .attr('stroke', d => d.color)
+  .attr('stroke-opacity', 0.12)
+  .attr('stroke-width', 1.2);
+
+// Create link labels
+const linkLabel = linkLabelGroup.selectAll('text')
+  .data(links)
+  .join('text')
+  .attr('class', 'link-label')
+  .text(d => d.label);
+
+// Create nodes
+const node = nodeGroup.selectAll('g')
+  .data(nodes)
+  .join('g')
+  .attr('class', 'node')
+  .call(d3.drag()
+    .on('start', dragStarted)
+    .on('drag', dragged)
+    .on('end', dragEnded)
+  );
+
+// Node circles
+node.append('circle')
+  .attr('r', d => nodeTypes[d.type].size)
+  .attr('fill', d => nodeTypes[d.type].color + '18')
+  .attr('stroke', d => nodeTypes[d.type].color)
+  .attr('stroke-opacity', 0.7)
+  .style('filter', d => `url(#glow-${d.type})`);
+
+// Inner dot
+node.append('circle')
+  .attr('r', d => nodeTypes[d.type].size * 0.35)
+  .attr('fill', d => nodeTypes[d.type].color)
+  .attr('opacity', 0.6);
+
+// Node labels
+node.append('text')
+  .text(d => d.name)
+  .attr('dy', d => nodeTypes[d.type].size + 16);
+
+// Force simulation
+let simulation = d3.forceSimulation(nodes)
+  .force('link', d3.forceLink(links).id(d => d.id).distance(d => {
+    const srcType = nodes.find(n => n.id === (typeof d.source === 'object' ? d.source.id : d.source))?.type;
+    const tgtType = nodes.find(n => n.id === (typeof d.target === 'object' ? d.target.id : d.target))?.type;
+    const s = nodeTypes[srcType]?.size || 20;
+    const t = nodeTypes[tgtType]?.size || 20;
+    return s + t + 80;
+  }).strength(0.4))
+  .force('charge', d3.forceManyBody().strength(-400))
+  .force('center', d3.forceCenter(width / 2, height / 2))
+  .force('collision', d3.forceCollide().radius(d => nodeTypes[d.type].size + 20))
+  .on('tick', ticked);
+
+function ticked() {
+  link
+    .attr('x1', d => d.source.x)
+    .attr('y1', d => d.source.y)
+    .attr('x2', d => d.target.x)
+    .attr('y2', d => d.target.y);
+
+  linkLabel
+    .attr('x', d => (d.source.x + d.target.x) / 2)
+    .attr('y', d => (d.source.y + d.target.y) / 2 - 6);
+
+  node.attr('transform', d => `translate(${d.x},${d.y})`);
+}
+
+// Drag functions
+function dragStarted(e, d) {
+  if (!e.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x;
+  d.fy = d.y;
+}
+function dragged(e, d) {
+  d.fx = e.x;
+  d.fy = e.y;
+}
+function dragEnded(e, d) {
+  if (!e.active) simulation.alphaTarget(0);
+  d.fx = null;
+  d.fy = null;
+}
+
+// ========== 交互 ==========
+
+let selectedNode = null;
+
+node.on('click', (e, d) => {
+  e.stopPropagation();
+  if (selectedNode === d) {
+    clearSelection();
+    return;
+  }
+  selectedNode = d;
+  highlightNode(d);
+  showTooltip(e, d);
+});
+
+node.on('mouseenter', (e, d) => {
+  if (!selectedNode) {
+    highlightNode(d);
+    showTooltip(e, d);
+  }
+});
+
+node.on('mouseleave', () => {
+  if (!selectedNode) {
+    clearSelection();
+    hideTooltip();
+  }
+});
+
+svg.on('click', () => {
+  clearSelection();
+  hideTooltip();
+});
+
+function highlightNode(d) {
+  const connectedIds = new Set();
+  const connectedLinks = new Set();
+  links.forEach((l, i) => {
+    const sid = l.source.id || l.source;
+    const tid = l.target.id || l.target;
+    if (sid === d.id || tid === d.id) {
+      connectedIds.add(sid);
+      connectedIds.add(tid);
+      connectedLinks.add(i);
+    }
+  });
+
+  node.classed('dimmed', n => !connectedIds.has(n.id) && n.id !== d.id);
+  node.classed('selected', n => n.id === d.id);
+
+  link.classed('highlighted', (_, i) => connectedLinks.has(i));
+  link.classed('dimmed', (_, i) => !connectedLinks.has(i));
+  link.attr('stroke-opacity', (_, i) => connectedLinks.has(i) ? 0.5 : 0.02);
+
+  linkLabel.classed('highlighted', (_, i) => connectedLinks.has(i));
+  linkLabel.classed('dimmed', (_, i) => !connectedLinks.has(i));
+}
+
+function clearSelection() {
+  selectedNode = null;
+  node.classed('dimmed', false).classed('selected', false);
+  link.classed('highlighted', false).classed('dimmed', false).attr('stroke-opacity', 0.12);
+  linkLabel.classed('highlighted', false).classed('dimmed', false);
+}
+
+function showTooltip(e, d) {
+  const type = nodeTypes[d.type];
+  document.getElementById('tt-type').textContent = type.label;
+  document.getElementById('tt-type').style.color = type.color;
+  document.getElementById('tt-name').textContent = d.name;
+  document.getElementById('tt-desc').textContent = d.desc;
+
+  // Connected nodes
+  const connected = [];
+  links.forEach(l => {
+    const sid = l.source.id || l.source;
+    const tid = l.target.id || l.target;
+    if (sid === d.id) {
+      const target = nodes.find(n => n.id === tid);
+      if (target) connected.push(`<span style="color:${nodeTypes[target.type].color}">${target.name}</span> <small style="color:var(--text-dim)">${l.label}</small>`);
+    } else if (tid === d.id) {
+      const source = nodes.find(n => n.id === sid);
+      if (source) connected.push(`<span style="color:${nodeTypes[source.type].color}">${source.name}</span> <small style="color:var(--text-dim)">${l.label}</small>`);
+    }
+  });
+  document.getElementById('tt-conn').innerHTML = connected.length > 0
+    ? `🔗 关联：${connected.join(' ')}`
+    : '';
+
+  const tt = document.getElementById('tooltip');
+  const x = Math.min(e.clientX + 20, window.innerWidth - 360);
+  const y = Math.min(e.clientY + 20, window.innerHeight - 200);
+  tt.style.left = x + 'px';
+  tt.style.top = y + 'px';
+  tt.classList.add('visible');
+}
+
+function hideTooltip() {
+  document.getElementById('tooltip').classList.remove('visible');
+}
+
+// ========== Controls ==========
+
+function zoomIn() { svg.transition().duration(300).call(zoom.scaleBy, 1.4); }
+function zoomOut() { svg.transition().duration(300).call(zoom.scaleBy, 0.7); }
+function resetView() {
+  svg.transition().duration(600).call(
+    zoom.transform,
+    d3.zoomIdentity.translate(width / 2, height / 2).scale(0.8).translate(-width / 2, -height / 2)
+  );
+  clearSelection();
+  hideTooltip();
+}
+
+let physicsRunning = true;
+function togglePhysics() {
+  physicsRunning = !physicsRunning;
+  document.getElementById('physics-btn').textContent = physicsRunning ? '⏸' : '▶';
+  if (physicsRunning) simulation.alphaTarget(0.3).restart();
+  else simulation.alphaTarget(0).stop();
+}
+
+// ========== Legend ==========
+
+const legendEl = document.getElementById('legend');
+const typeFilterState = {};
+
+Object.entries(nodeTypes).forEach(([type, cfg]) => {
+  typeFilterState[type] = true;
+  const item = document.createElement('div');
+  item.className = 'legend-item active';
+  item.innerHTML = `<span class="legend-dot" style="background:${cfg.color}"></span>${cfg.label}`;
+  item.onclick = () => {
+    typeFilterState[type] = !typeFilterState[type];
+    item.classList.toggle('active');
+    node.classed('dimmed', d => !typeFilterState[d.type]);
+    link.classed('dimmed', () => false);
+  };
+  legendEl.appendChild(item);
+});
+
+// ========== Stats ==========
+
+document.getElementById('stats').innerHTML = `${nodes.length} 个节点 · ${links.length} 条关系`;
+
+// ========== Resize ==========
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  svg.attr('width', w).attr('height', h);
+  simulation.force('center', d3.forceCenter(w / 2, h / 2));
+  simulation.alpha(0.3).restart();
+});
+
+// Initial zoom to fit
+setTimeout(() => {
+  resetView();
+}, 1500);
+</script>
+
+</body>
+</html>
